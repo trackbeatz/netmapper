@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NetMapper Mobile</title>
+  <!-- pinned version so a CDN update can't break the app -->
+  <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #1e293b;
+      --surface-light: #334155;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.35);
+      --green: #22c55e;
+      --warn: #fbbf24;
+      --danger: #ef4444;
+      --danger-glow: rgba(239, 68, 68, 0.35);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* ================= SPLASH SCREEN ================= */
+    #splash {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at center, #1e293b 0%, #090d16 100%);
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: opacity 0.5s ease, visibility 0.5s ease;
+    }
+    #splash.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+
+    .radar {
+      width: 110px; height: 110px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      position: relative;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 25px var(--accent-glow);
+      margin-bottom: 24px;
+    }
+    .radar::before {
+      content: "";
+      position: absolute; inset: 14px;
+      border-radius: 50%;
+      border: 1px dashed rgba(56, 189, 248, 0.5);
+    }
+    .radar-sweep {
+      position: absolute;
+      width: 50%; height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent));
+      top: 50%; left: 50%;
+      transform-origin: left center;
+      animation: spin 1.6s linear infinite;
+    }
+    .radar-dot {
+      width: 12px; height: 12px;
+      background: var(--green); border-radius: 50%;
+      box-shadow: 0 0 12px var(--green);
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .splash-title { font-size: 1.75rem; font-weight: 800; letter-spacing: 0.5px; margin: 0 0 8px; }
+    .splash-sub { color: var(--muted); font-size: 0.95rem; margin: 0 0 24px; }
+
+    .progress-wrap {
+      width: min(260px, 80vw); height: 6px;
+      background: #1e293b; border-radius: 999px; overflow: hidden;
+      border: 1px solid #334155;
+    }
+    .progress-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--green));
+      animation: fillBar 2.5s linear forwards;
+    }
+    @keyframes fillBar { to { width: 100%; } }
+
+    .countdown-text {
+      margin-top: 10px; font-size: 0.8rem; color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ================= HEADER & NAV ================= */
+    header {
+      background: var(--surface);
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--surface-light);
+      display: flex; flex-direction: column; gap: 10px;
+      z-index: 10;
+    }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .brand { font-weight: 700; font-size: 1.1rem; display: flex; align-items: center; gap: 8px; }
+    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+    #status { font-size: 0.82rem; color: var(--accent); font-weight: 500; }
+
+    /* tab navigation */
+    .tabs {
+      display: flex; gap: 6px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 12px;
+      border: 1px solid var(--surface-light);
+    }
+    .tab {
+      flex: 1 1 0;
+      padding: 9px 10px;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: background 0.2s, color 0.2s;
+    }
+    .tab:active { transform: none; }
+    .tab.active { background: var(--accent); color: #090d16; box-shadow: 0 0 14px var(--accent-glow); }
+
+    /* generic buttons / inputs */
+    input, select {
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid #475569;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 16px; /* Prevents iOS auto-zoom on focus */
+      min-width: 0;
+    }
+    input { flex: 1 1 160px; }
+    select { flex: 0 1 auto; }
+    input:disabled, select:disabled { opacity: 0.55; }
+
+    button {
+      padding: 11px 18px;
+      border: none; border-radius: 10px;
+      background: var(--accent); color: #090d16;
+      font-weight: 700; font-size: 0.95rem;
+      cursor: pointer; white-space: nowrap;
+      flex: 0 0 auto;
+      font-family: inherit;
+      transition: transform 0.1s ease, background 0.2s ease, opacity 0.2s ease;
+    }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button[hidden] { display: none; }
+
+    button.secondary {
+      background: var(--surface-light);
+      color: var(--text);
+      font-weight: 600;
+    }
+    button.secondary:hover { background: #475569; }
+
+    button.small { padding: 7px 12px; font-size: 0.8rem; }
+    button.icon-btn { padding: 8px 12px; font-size: 1rem; line-height: 1; }
+
+    #cancel-btn {
+      background: var(--danger);
+      color: #fff;
+      box-shadow: 0 0 14px var(--danger-glow);
+    }
+
+    /* demo / error banner */
+    #notice {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--warn);
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      padding: 8px 12px;
+      border-radius: 8px;
+      margin: 0 14px 8px;
+    }
+    #notice[hidden] { display: none; }
+
+    /* ================= VIEWS ================= */
+    #views { position: relative; flex: 1; min-height: 0; }
+
+    .view {
+      position: absolute;
+      inset: 0;
+      display: none;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 16px;
+    }
+    .view.active { display: block; }
+
+    #view-scan.active {
+      display: flex;
+      flex-direction: column;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    /* generic card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--surface-light);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .card h2 { margin: 0 0 4px; font-size: 1.05rem; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .card-head h2 { margin: 0; }
+
+    .muted { color: var(--muted); }
+    .small { font-size: 0.78rem; }
+
+    /* ---- home: IP cards ---- */
+    .ip-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    @media (min-width: 640px) {
+      .ip-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    .ip-item {
+      background: var(--bg);
+      border: 1px solid var(--surface-light);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .ip-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .ip-value {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-top: 6px;
+      word-break: break-all;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .ip-value.empty { color: var(--muted); font-weight: 500; }
+    .copy-btn {
+      margin-top: 9px;
+      padding: 5px 10px;
+      font-size: 0.72rem;
+      background: var(--surface-light);
+      color: var(--text);
+      border-radius: 7px;
+    }
+
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 0 0;
+      margin-top: 12px;
+      border-top: 1px solid var(--surface-light);
+      font-size: 0.85rem;
+    }
+
+    /* ---- home: quick actions ---- */
+    .quick-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    @media (min-width: 640px) {
+      .quick-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    .quick-card {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      background: var(--bg);
+      border: 1px solid var(--surface-light);
+      border-radius: 14px;
+      padding: 14px;
+      text-align: left;
+      color: var(--text);
+      transition: border-color 0.2s ease;
+    }
+    .quick-card:hover { border-color: var(--accent); }
+    .quick-icon { font-size: 1.35rem; }
+    .quick-title { font-size: 0.98rem; font-weight: 700; color: var(--text); }
+    .quick-sub { font-size: 0.76rem; font-weight: 500; color: var(--muted); white-space: normal; }
+
+    /* ---- dns view ---- */
+    .dns-form { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+    .dns-form input { flex: 1 1 240px; }
+
+    .dns-card {
+      margin-top: 14px;
+      background: var(--bg);
+      border: 1px solid var(--surface-light);
+      border-radius: 12px;
+      padding: 4px 14px;
+    }
+    .dns-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 11px 0;
+      border-bottom: 1px solid var(--surface-light);
+      font-size: 0.88rem;
+    }
+    .dns-row:last-child { border-bottom: none; }
+    .dns-key { color: var(--muted); flex: 0 0 auto; }
+    .dns-val { font-weight: 600; text-align: right; word-break: break-all; }
+    .record-badge {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      color: var(--accent);
+      padding: 5px 9px;
+      border-radius: 8px;
+      margin: 3px 0 3px 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      text-decoration: none;
+    }
+    a.record-badge:hover { background: rgba(56, 189, 248, 0.25); }
+
+    /* ================= SCAN WORKSPACE ================= */
+    .scan-controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 12px 14px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--surface-light);
+      flex: 0 0 auto;
+    }
+
+    #main { position: relative; display: flex; flex: 1; overflow: hidden; min-height: 0; }
+    #network { flex: 1; width: 100%; height: 100%; touch-action: none; min-width: 0; }
+
+    /* ================= MOBILE BOTTOM SHEET / DESKTOP SIDEBAR ================= */
+    #details {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--surface-light);
+      border-radius: 18px 18px 0 0;
+      padding: 12px 18px 24px;
+      max-height: 55dvh;
+      overflow-y: auto;
+      transform: translateY(100%);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 50;
+      box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
+    }
+    #details.open { transform: translateY(0); }
+
+    .sheet-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .drag-pill { width: 40px; height: 4px; background: #475569; border-radius: 999px; margin: 0 auto 10px; }
+    .close-btn { background: var(--surface-light); color: var(--text); padding: 6px 12px; font-size: 0.8rem; border-radius: 8px; }
+
+    .port-badge {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.15);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 6px 10px;
+      border-radius: 8px;
+      margin: 6px 6px 0 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    /* ================= OPTIONS OVERLAY & PANEL ================= */
+    #options-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      z-index: 100;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.25s, visibility 0.25s;
+    }
+    #options-overlay.open { opacity: 1; visibility: visible; }
+
+    #options-panel {
+      position: fixed;
+      z-index: 101;
+      background: var(--surface);
+      padding: 18px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      /* mobile: bottom sheet */
+      left: 0; right: 0; bottom: 0;
+      max-height: 85dvh;
+      border-radius: 18px 18px 0 0;
+      transform: translateY(100%);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #options-panel.open { transform: translateY(0); }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      position: sticky; top: -18px;
+      background: var(--surface);
+      padding: 4px 0;
+      z-index: 1;
+    }
+    .panel-header h3 { margin: 0; font-size: 1.15rem; }
+
+    .opt-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .opt-row label { font-size: 0.85rem; color: var(--muted); font-weight: 500; }
+    .opt-row select { width: 100%; }
+
+    .opt-divider {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin: 18px 0 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--surface-light);
+    }
+
+    .opt-check {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 0;
+      font-size: 0.92rem;
+      cursor: pointer;
+      user-select: none;
+    }
+    .opt-check input {
+      width: 18px; height: 18px;
+      accent-color: var(--accent);
+      flex: 0 0 auto;
+      margin: 0;
+    }
+    .opt-check input:disabled { opacity: 0.35; }
+    .opt-check:has(input:disabled) { opacity: 0.45; cursor: not-allowed; }
+
+    .panel-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 20px;
+      padding-top: 14px;
+      border-top: 1px solid var(--surface-light);
+    }
+
+    @media (min-width: 768px) {
+      header { padding: 12px 20px; }
+      .tabs { max-width: 460px; }
+      #notice { margin: 0 20px 10px; }
+      .view { padding: 20px; }
+      #details {
+        position: static;
+        width: 320px;
+        max-height: none;
+        border-radius: 0;
+        border-top: none;
+        border-left: 1px solid var(--surface-light);
+        transform: none;
+        box-shadow: none;
+      }
+      .drag-pill, .close-btn { display: none; }
+
+      #options-panel {
+        top: 50%; left: 50%; bottom: auto; right: auto;
+        transform: translate(-50%, -48%) scale(0.96);
+        width: 520px;
+        max-height: 85vh;
+        border-radius: 16px;
+        opacity: 0;
+        visibility: hidden;
+        transition: opacity 0.2s, transform 0.2s, visibility 0.2s;
+      }
+      #options-panel.open {
+        transform: translate(-50%, -50%) scale(1);
+        opacity: 1;
+        visibility: visible;
+      }
+    }
+
+    /* keep the target field on its own row on narrow phones */
+    @media (max-width: 480px) {
+      input { flex: 1 1 100%; }
+      select { flex: 1 1 auto; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .radar-sweep { animation: none; }
+      #details, #options-panel { transition: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="splash">
+    <div class="radar">
+      <div class="radar-sweep"></div>
+      <div class="radar-dot"></div>
+    </div>
+    <h1 class="splash-title">NetMapper</h1>
+    <p class="splash-sub">Ready to map your network.</p>
+    <div class="progress-wrap"><div class="progress-bar"></div></div>
+    <div class="countdown-text" id="countdown">Launching...</div>
+  </div>
+
+  <header>
+    <div class="top-bar">
+      <div class="brand"><span class="brand-dot"></span> NetMapper</div>
+      <div class="top-actions">
+        <span id="status" aria-live="polite">Ready</span>
+        <button id="options-btn" class="secondary icon-btn" onclick="openOptions()" aria-label="Scan options" title="Scan options">⚙</button>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Main navigation">
+      <button class="tab active" data-view="home" role="tab" aria-selected="true">Home</button>
+      <button class="tab" data-view="scan" role="tab" aria-selected="false">Scan</button>
+      <button class="tab" data-view="dns" role="tab" aria-selected="false">DNS</button>
+    </nav>
+  </header>
+
+  <div id="notice" hidden></div>
+
+  <div id="views">
+
+    <!-- ================= HOME ================= -->
+    <section id="view-home" class="view active" role="tabpanel">
+      <div class="card">
+        <div class="card-head">
+          <h2>Your Network Identity</h2>
+          <button class="secondary small" onclick="loadMyIp(true)">Refresh</button>
+        </div>
+        <p class="muted small" style="margin:0;">These addresses identify this device on the network.</p>
+
+        <div class="ip-grid">
+          <div class="ip-item">
+            <div class="ip-label">Public IP</div>
+            <div class="ip-value empty" id="ip-public">—</div>
+            <button class="copy-btn" data-copy="ip-public">Copy</button>
+          </div>
+          <div class="ip-item">
+            <div class="ip-label">Local / LAN IP</div>
+            <div class="ip-value empty" id="ip-local">—</div>
+            <button class="copy-btn" data-copy="ip-local">Copy</button>
+          </div>
+          <div class="ip-item">
+            <div class="ip-label">Client IP (seen by server)</div>
+            <div class="ip-value empty" id="ip-client">—</div>
+            <button class="copy-btn" data-copy="ip-client">Copy</button>
+          </div>
+        </div>
+
+        <div class="meta-row">
+          <span class="dns-key">Server host</span>
+          <span class="dns-val" id="server-host">—</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Quick Actions</h2>
+        <div class="quick-grid">
+          <button class="quick-card" onclick="switchView('scan')">
+            <span class="quick-icon">📡</span>
+            <span class="quick-title">Network Scan</span>
+            <span class="quick-sub">Map hosts &amp; open ports</span>
+          </button>
+          <button class="quick-card" onclick="switchView('dns')">
+            <span class="quick-icon">🌐</span>
+            <span class="quick-title">DNS Lookup</span>
+            <span class="quick-sub">Find a website's IP address</span>
+          </button>
+          <button class="quick-card" onclick="openOptions()">
+            <span class="quick-icon">⚙️</span>
+            <span class="quick-title">Scan Options</span>
+            <span class="quick-sub">Techniques, ports, scripts</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SCAN ================= -->
+    <section id="view-scan" class="view" role="tabpanel">
+      <div class="scan-controls">
+        <input id="target" type="text" value="192.168.1.0/24" placeholder="Target IP, CIDR or hostname" />
+        <button id="scan-btn" onclick="startScan()">Scan</button>
+        <button id="cancel-btn" onclick="cancelScan()" hidden>Cancel</button>
+      </div>
+
+      <div id="main">
+        <div id="network"></div>
+        <aside id="details">
+          <div class="drag-pill"></div>
+          <div class="sheet-header">
+            <h3 style="margin:0;">Host Details</h3>
+            <button class="close-btn" onclick="closeDetails()">Close</button>
+          </div>
+          <div id="details-body">
+            <p style="color: var(--muted); font-size: 0.92rem;">Tap any node on the map to view IP address and open ports.</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================= DNS ================= -->
+    <section id="view-dns" class="view" role="tabpanel">
+      <div class="card">
+        <h2>DNS Lookup</h2>
+        <p class="muted small" style="margin:0;">
+          Enter a website URL or hostname to see which IP address(es) it points to.
+        </p>
+
+        <div class="dns-form">
+          <input id="dns-input" type="text" placeholder="https://example.com or example.com"
+                 autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <button id="dns-btn" onclick="doDnsLookup()">Lookup</button>
+        </div>
+
+        <div id="dns-result">
+          <p class="muted small" style="margin-top:14px;">
+            Results will appear here — A records, AAAA records and reverse DNS.
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ================= SCAN OPTIONS ================= -->
+  <div id="options-overlay" onclick="closeOptions()"></div>
+  <div id="options-panel" role="dialog" aria-label="Scan Options">
+    <div class="panel-header">
+      <h3>Scan Options</h3>
+      <button class="secondary" onclick="closeOptions()" aria-label="Close options">✕</button>
+    </div>
+
+    <div class="opt-row">
+      <label for="opt-technique">Scan Technique</label>
+      <select id="opt-technique">
+        <option value="default">Default (auto)</option>
+        <option value="syn">TCP SYN (-sS)</option>
+        <option value="connect">TCP Connect (-sT)</option>
+        <option value="udp">UDP (-sU)</option>
+        <option value="ack">TCP ACK (-sA)</option>
+        <option value="fin">TCP FIN (-sF)</option>
+        <option value="null">TCP NULL (-sN)</option>
+        <option value="xmas">TCP Xmas (-sX)</option>
+        <option value="ping">Ping only (-sn)</option>
+      </select>
+    </div>
+
+    <div class="opt-row">
+      <label for="opt-ports">Ports</label>
+      <select id="opt-ports">
+        <option value="default">Top 1000 (default)</option>
+        <option value="fast">Fast / top 100 (-F)</option>
+        <option value="top100">Top 100 (--top-ports 100)</option>
+        <option value="all">All 65535 (-p-)</option>
+      </select>
+    </div>
+
+    <div class="opt-row">
+      <label for="opt-timing">Timing</label>
+      <select id="opt-timing">
+        <option value="T0">T0 — Paranoid</option>
+        <option value="T1">T1 — Sneaky</option>
+        <option value="T2">T2 — Polite</option>
+        <option value="T3">T3 — Normal</option>
+        <option value="T4" selected>T4 — Aggressive</option>
+        <option value="T5">T5 — Insane</option>
+      </select>
+    </div>
+
+    <div class="opt-divider">Detection</div>
+
+    <label class="opt-check"><input type="checkbox" id="opt-service" /> Service detection (-sV)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-version_intense" /> Version intensity 9 (--version-intensity 9)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-os" /> OS detection (-O)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-osscan_guess" /> Aggressive OS guessing (--osscan-guess)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-traceroute" /> Traceroute (--traceroute)</label>
+
+    <div class="opt-divider">Scripts</div>
+
+    <label class="opt-check"><input type="checkbox" id="opt-default_scripts" /> Default scripts (-sC)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-safe_scripts" /> Safe scripts (--script safe)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-vuln_scripts" /> Vulnerability scripts (--script vuln)</label>
+
+    <div class="opt-divider">Other</div>
+
+    <label class="opt-check"><input type="checkbox" id="opt-aggressive" /> Aggressive scan (-A)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-no_ping" /> Skip host discovery (-Pn)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-open_only" /> Show only open ports (--open)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-no_dns" /> Skip DNS resolution (-n)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-verbose" /> Verbose output (-v)</label>
+    <label class="opt-check"><input type="checkbox" id="opt-ipv6" /> Force IPv6 (-6)</label>
+
+    <div class="panel-footer">
+      <button class="secondary" onclick="resetOptions()">Reset</button>
+      <button onclick="closeOptions()">Done</button>
+    </div>
+  </div>
+
+  <script>
+    /* ---------------- Splash (tap to skip, auto-hide after 2.5s) ---------------- */
+    const SPLASH_MAX_MS = 2500;
+    const splashEl = document.getElementById("splash");
+    const countdownEl = document.getElementById("countdown");
+    let splashHidden = false;
+    let countdownTimer = null;
+
+    function hideSplash() {
+      if (splashHidden) return;
+      splashHidden = true;
+      splashEl.classList.add("hidden");
+      clearInterval(countdownTimer);
+    }
+
+    let remaining = Math.ceil(SPLASH_MAX_MS / 1000);
+    countdownEl.textContent = `Launching in ${remaining}s...`;
+    countdownTimer = setInterval(() => {
+      remaining--;
+      if (remaining > 0) countdownEl.textContent = `Launching in ${remaining}s...`;
+    }, 1000);
+    splashEl.addEventListener("click", hideSplash);
+    setTimeout(hideSplash, SPLASH_MAX_MS);
+
+    /* ---------------- Helpers ---------------- */
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => (
+      { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+    ));
+
+    const statusEl   = document.getElementById("status");
+    const noticeEl   = document.getElementById("notice");
+    const targetEl   = document.getElementById("target");
+    const scanBtn    = document.getElementById("scan-btn");
+    const cancelBtn  = document.getElementById("cancel-btn");
+    const optionsBtn = document.getElementById("options-btn");
+
+    let network = null;
+    let currentScan = null;   // { id, controller, cancelled }
+
+    function closeDetails() {
+      document.getElementById("details").classList.remove("open");
+    }
+
+    function showNotice(text) {
+      noticeEl.textContent = text;
+      noticeEl.hidden = false;
+    }
+
+    function setBusy(busy) {
+      targetEl.disabled = busy;
+      optionsBtn.disabled = busy;
+      scanBtn.disabled = busy;
+      cancelBtn.hidden = !busy;
+      if (!busy) cancelBtn.disabled = false;
+    }
+
+    /* ---------------- View navigation ---------------- */
+    const VIEWS = ["home", "scan", "dns"];
+
+    function switchView(name) {
+      if (!VIEWS.includes(name)) return;
+
+      document.querySelectorAll(".view").forEach(v => {
+        v.classList.toggle("active", v.id === `view-${name}`);
+      });
+      document.querySelectorAll(".tab").forEach(t => {
+        const on = t.dataset.view === name;
+        t.classList.toggle("active", on);
+        t.setAttribute("aria-selected", on ? "true" : "false");
+      });
+
+      if (name !== "scan") closeDetails();
+      if (name === "home") loadMyIp();
+
+      // vis-network needs a nudge after its container becomes visible again
+      if (name === "scan" && network) {
+        setTimeout(() => {
+          const c = document.getElementById("network");
+          if (!c || !c.clientWidth) return;
+          try {
+            network.setSize(`${c.clientWidth}px`, `${c.clientHeight}px`);
+            network.redraw();
+          } catch (_) { /* ignore */ }
+        }, 80);
+      }
+    }
+
+    document.querySelectorAll(".tab").forEach(tab => {
+      tab.addEventListener("click", () => switchView(tab.dataset.view));
+    });
+
+    /* ---------------- My IP ---------------- */
+    const myIpCache = { at: 0, data: null };
+
+    function setIpValue(id, value) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = value || "—";
+      el.classList.toggle("empty", !value);
+      el.dataset.raw = value || "";
+    }
+
+    async function loadMyIp(force = false) {
+      const now = Date.now();
+      if (!force && myIpCache.data && now - myIpCache.at < 60000) return;
+
+      setIpValue("ip-public", "…");
+      setIpValue("ip-local", "…");
+      setIpValue("ip-client", "…");
+
+      try {
+        const res = await fetch(`/api/myip${force ? "?refresh=1" : ""}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+
+        myIpCache.data = data;
+        myIpCache.at = Date.now();
+
+        setIpValue("ip-public", data.public_ip || (data.public_ip_enabled === false ? "disabled" : "unavailable"));
+        setIpValue("ip-local", data.local_ip);
+        setIpValue("ip-client", data.client_ip);
+        document.getElementById("server-host").textContent = data.server_hostname || "—";
+      } catch (err) {
+        setIpValue("ip-public", "unavailable");
+        setIpValue("ip-local", "unavailable");
+        setIpValue("ip-client", "unavailable");
+        document.getElementById("server-host").textContent = "—";
+      }
+    }
+
+    /* copy-to-clipboard for the IP cards */
+    document.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-copy]");
+      if (!btn) return;
+      const src = document.getElementById(btn.dataset.copy);
+      const val = src ? (src.dataset.raw || src.textContent || "").trim() : "";
+      if (!val || val === "—" || val === "…") return;
+
+      const done = () => {
+        const old = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = old; }, 1200);
+      };
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(done).catch(() => {});
+      }
+    });
+
+    /* ---------------- DNS lookup ---------------- */
+    async function doDnsLookup() {
+      const input = document.getElementById("dns-input");
+      const out = document.getElementById("dns-result");
+      const btn = document.getElementById("dns-btn");
+      const q = input.value.trim();
+
+      if (!q) {
+        out.innerHTML = `<p class="muted small" style="margin-top:14px;">Enter a URL or hostname first.</p>`;
+        input.focus();
+        return;
+      }
+
+      btn.disabled = true;
+      input.disabled = true;
+      out.innerHTML = `<p class="muted small" style="margin-top:14px;">Resolving <strong>${esc(q)}</strong>…</p>`;
+
+      try {
+        const res = await fetch(`/api/dns?host=${encodeURIComponent(q)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Lookup failed (${res.status})`);
+        renderDns(data);
+      } catch (err) {
+        out.innerHTML = `<p style="color:var(--danger); font-size:0.88rem; margin-top:14px;">${esc(err.message || "Lookup failed.")}</p>`;
+      } finally {
+        btn.disabled = false;
+        input.disabled = false;
+      }
+    }
+
+    function renderDns(d) {
+      const out = document.getElementById("dns-result");
+
+      const chips = (arr) => (arr && arr.length)
+        ? arr.map(v => `<span class="record-badge">${esc(v)}</span>`).join("")
+        : `<span class="muted small">None</span>`;
+
+      const ptr = (d.reverse || []).filter(r => r.name);
+      const ptrHtml = ptr.length
+        ? ptr.map(r => `<span class="record-badge">${esc(r.ip)} → ${esc(r.name)}</span>`).join("")
+        : `<span class="muted small">No PTR records</span>`;
+
+      const hostForUrl = d.query.includes(":") ? `[${d.query}]` : d.query;
+      const link = /^https?:\/\//i.test(d.query) ? d.query : `https://${hostForUrl}`;
+
+      out.innerHTML = `
+        <div class="dns-card">
+          <div class="dns-row">
+            <span class="dns-key">Query</span>
+            <span class="dns-val">${esc(d.query)}</span>
+          </div>
+          <div class="dns-row">
+            <span class="dns-key">Canonical name</span>
+            <span class="dns-val">${esc(d.canonical || "—")}</span>
+          </div>
+          ${(d.aliases && d.aliases.length) ? `
+          <div class="dns-row">
+            <span class="dns-key">Aliases</span>
+            <span class="dns-val">${esc(d.aliases.join(", "))}</span>
+          </div>` : ""}
+          <div class="dns-row">
+            <span class="dns-key">IPv4 (A)</span>
+            <span class="dns-val">${chips(d.a)}</span>
+          </div>
+          <div class="dns-row">
+            <span class="dns-key">IPv6 (AAAA)</span>
+            <span class="dns-val">${chips(d.aaaa)}</span>
+          </div>
+          <div class="dns-row">
+            <span class="dns-key">Reverse DNS</span>
+            <span class="dns-val">${ptrHtml}</span>
+          </div>
+          <div class="dns-row">
+            <span class="dns-key">Open site</span>
+            <span class="dns-val">
+              <a class="record-badge" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Visit ↗</a>
+            </span>
+          </div>
+        </div>
+        ${d.note ? `<p class="muted small" style="margin-top:10px;">${esc(d.note)}</p>` : ""}
+      `;
+    }
+
+    document.getElementById("dns-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") doDnsLookup();
+    });
+
+    /* ---------------- Options panel ---------------- */
+    const BOOL_KEYS = [
+      "service", "version_intense", "os", "osscan_guess",
+      "default_scripts", "safe_scripts", "vuln_scripts",
+      "aggressive", "no_ping", "open_only", "no_dns",
+      "verbose", "traceroute", "ipv6"
+    ];
+
+    const PING_INCOMPATIBLE = [
+      "service", "version_intense", "os", "osscan_guess",
+      "default_scripts", "safe_scripts", "vuln_scripts",
+      "aggressive", "traceroute", "open_only"
+    ];
+
+    function openOptions() {
+      document.getElementById("options-overlay").classList.add("open");
+      document.getElementById("options-panel").classList.add("open");
+    }
+    function closeOptions() {
+      document.getElementById("options-overlay").classList.remove("open");
+      document.getElementById("options-panel").classList.remove("open");
+    }
+    function resetOptions() {
+      document.getElementById("opt-technique").value = "default";
+      document.getElementById("opt-ports").value = "default";
+      document.getElementById("opt-timing").value = "T4";
+      for (const key of BOOL_KEYS) {
+        document.getElementById(`opt-${key}`).checked = false;
+      }
+      updateTechniqueCompat();
+    }
+    function updateTechniqueCompat() {
+      const isPing = document.getElementById("opt-technique").value === "ping";
+      for (const key of PING_INCOMPATIBLE) {
+        const el = document.getElementById(`opt-${key}`);
+        el.disabled = isPing;
+        if (isPing) el.checked = false;
+      }
+      document.getElementById("opt-ports").disabled = isPing;
+    }
+    document.getElementById("opt-technique").addEventListener("change", updateTechniqueCompat);
+    updateTechniqueCompat();
+
+    function collectOptions() {
+      const params = new URLSearchParams();
+      params.set("technique", document.getElementById("opt-technique").value);
+      params.set("ports", document.getElementById("opt-ports").value);
+      params.set("timing", document.getElementById("opt-timing").value);
+      for (const key of BOOL_KEYS) {
+        if (document.getElementById(`opt-${key}`).checked) {
+          params.set(key, "1");
+        }
+      }
+      return params;
+    }
+
+    /* ---------------- Scan ---------------- */
+    async function startScan() {
+      if (currentScan) return;               // one scan at a time
+
+      const target = targetEl.value.trim();
+      if (!target) {
+        showNotice("Enter a target first (IP, CIDR range or hostname).");
+        return;
+      }
+
+      const scanId = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+      const controller = new AbortController();
+      const scan = { id: scanId, controller, cancelled: false };
+      currentScan = scan;
+
+      closeOptions();
+      closeDetails();
+      setBusy(true);
+      noticeEl.hidden = true;
+      statusEl.textContent = "Scanning...";
+
+      const startTime = Date.now();
+      const timer = setInterval(() => {
+        if (scan.cancelled) return;
+        const s = Math.floor((Date.now() - startTime) / 1000);
+        statusEl.textContent = `Scanning... ${s}s`;
+      }, 1000);
+
+      try {
+        const params = collectOptions();
+        params.set("target", target);
+        params.set("scan_id", scanId);
+
+        const res = await fetch(`/scan?${params}`, { signal: controller.signal });
+        const data = await res.json().catch(() => ({}));
+
+        if (scan.cancelled) {
+          statusEl.textContent = "Scan cancelled";
+          return;
+        }
+
+        if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+
+        if (data.cancelled) {
+          statusEl.textContent = "Scan cancelled";
+          showNotice(data.message || "Scan cancelled.");
+          return;
+        }
+
+        const hosts = data.hosts || [];
+        renderGraph(hosts);
+
+        statusEl.textContent = hosts.length
+          ? `${hosts.length} host(s) online`
+          : "No hosts found";
+        if (data.message) showNotice(data.message);
+      } catch (err) {
+        if (err.name === "AbortError") {
+          statusEl.textContent = "Scan cancelled";
+          showNotice("Scan cancelled by user.");
+        } else {
+          statusEl.textContent = "Scan error";
+          showNotice(err.message || "Scan failed.");
+        }
+      } finally {
+        clearInterval(timer);
+        if (currentScan === scan) currentScan = null;
+        setBusy(false);
+      }
+    }
+
+    /* ---------------- Cancel / Abort ---------------- */
+    async function cancelScan() {
+      const scan = currentScan;
+      if (!scan || scan.cancelled) return;
+
+      scan.cancelled = true;
+      cancelBtn.disabled = true;
+      statusEl.textContent = "Cancelling...";
+
+      // 1) Ask the server to kill the nmap process...
+      try {
+        await fetch(`/scan/cancel?scan_id=${encodeURIComponent(scan.id)}`, {
+          method: "POST",
+          keepalive: true
+        });
+      } catch (_) {
+        /* network hiccup - still abort the pending request below */
+      }
+
+      // 2) ...then drop the pending response so the UI unlocks immediately.
+      scan.controller.abort();
+    }
+
+    /* ---------------- Graph ---------------- */
+    function renderGraph(hosts) {
+      if (network) {          // avoid leaking instances and listeners
+        network.destroy();
+        network = null;
+      }
+
+      const nodes = [{
+        id: 0,
+        label: "Scanner\n(You)",
+        color: { background: "#22c55e", border: "#86efac" },
+        shape: "diamond",
+        size: 26
+      }];
+      const edges = [];
+      const hostMap = {};
+
+      hosts.forEach((host, idx) => {
+        const nodeId = idx + 1;
+        hostMap[nodeId] = host;
+        const hasOpenPorts = host.ports.length > 0;
+
+        nodes.push({
+          id: nodeId,
+          label: `${host.hostname}\n${host.ip}`,
+          color: {
+            background: hasOpenPorts ? "#38bdf8" : "#64748b",
+            border: hasOpenPorts ? "#bae6fd" : "#94a3b8"
+          },
+          shape: "dot",
+          size: 22
+        });
+
+        edges.push({
+          from: 0, to: nodeId,
+          color: { color: "#475569", highlight: "#38bdf8" },
+          width: 2
+        });
+      });
+
+      const container = document.getElementById("network");
+      const graphData = {
+        nodes: new vis.DataSet(nodes),
+        edges: new vis.DataSet(edges)
+      };
+
+      network = new vis.Network(container, graphData, {
+        nodes: { font: { color: "#f8fafc", size: 14, face: "system-ui" }, borderWidth: 2 },
+        interaction: { hover: true, zoomView: true, dragView: true },
+        physics: { stabilization: { iterations: 120 }, barnesHut: { springLength: 130 } }
+      });
+
+      network.on("click", (params) => {
+        const details = document.getElementById("details");
+        const body = document.getElementById("details-body");
+        const h = params.nodes.length ? hostMap[params.nodes[0]] : null;
+
+        if (!h) { closeDetails(); return; }
+
+        const portsHtml = h.ports.length
+          ? h.ports.map(p => `<span class="port-badge">${esc(p)}</span>`).join("")
+          : `<p style="color: var(--muted);">No open ports detected.</p>`;
+
+        body.innerHTML = `
+          <h4 style="margin: 4px 0 8px; font-size: 1.1rem; color: var(--accent);">${esc(h.hostname)}</h4>
+          <p style="margin: 4px 0;"><strong>IP Address:</strong> ${esc(h.ip)}</p>
+          <p style="margin: 12px 0 4px;"><strong>Open Ports (${h.ports.length}):</strong></p>
+          <div>${portsHtml}</div>
+        `;
+        details.classList.add("open");
+      });
+    }
+
+    /* ---------------- Boot ---------------- */
+    loadMyIp();   // fills the home dashboard while the splash is up
+    /* NOTE: no auto-scan here on purpose. The user must press Scan. */
+  </script>
+</body>
+</html>
